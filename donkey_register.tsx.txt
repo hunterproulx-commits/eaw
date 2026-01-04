@@ -1,0 +1,920 @@
+import React, { useState, useEffect } from 'react';
+import { Calendar, Plus, Search, Edit2, Trash2, FileText, Upload, AlertCircle } from 'lucide-react';
+
+const DonkeyRegister = () => {
+  const [donkeys, setDonkeys] = useState([]);
+  const [selectedDonkey, setSelectedDonkey] = useState(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [showForm, setShowForm] = useState(false);
+
+  // Load donkeys from storage on mount
+  useEffect(() => {
+    loadDonkeys();
+  }, []);
+
+  const loadDonkeys = async () => {
+    try {
+      const keys = await window.storage.list('donkey:');
+      if (keys && keys.keys) {
+        const loadedDonkeys = await Promise.all(
+          keys.keys.map(async (key) => {
+            try {
+              const result = await window.storage.get(key);
+              return result ? JSON.parse(result.value) : null;
+            } catch {
+              return null;
+            }
+          })
+        );
+        setDonkeys(loadedDonkeys.filter(d => d !== null));
+      }
+    } catch (error) {
+      console.error('Error loading donkeys:', error);
+    }
+  };
+
+  const saveDonkey = async (donkeyData) => {
+    try {
+      const id = donkeyData.id || `donkey_${Date.now()}`;
+      const dataToSave = { ...donkeyData, id, lastModified: new Date().toISOString() };
+      await window.storage.set(`donkey:${id}`, JSON.stringify(dataToSave));
+      await loadDonkeys();
+      setShowForm(false);
+      setIsEditing(false);
+      setSelectedDonkey(dataToSave);
+    } catch (error) {
+      console.error('Error saving donkey:', error);
+      alert('Failed to save donkey record');
+    }
+  };
+
+  const deleteDonkey = async (id) => {
+    if (window.confirm('Are you sure you want to delete this donkey record?')) {
+      try {
+        await window.storage.delete(`donkey:${id}`);
+        await loadDonkeys();
+        setSelectedDonkey(null);
+      } catch (error) {
+        console.error('Error deleting donkey:', error);
+      }
+    }
+  };
+
+  const filteredDonkeys = donkeys.filter(d =>
+    d.basicDetails?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    d.basicDetails?.registerNumber?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <header className="bg-blue-600 text-white p-6 shadow-lg">
+        <h1 className="text-3xl font-bold">E-AW: Record of Trust Donkeys</h1>
+        <p className="text-blue-100 mt-2">Animal Welfare Donkey Register</p>
+      </header>
+
+      <div className="container mx-auto p-6">
+        <div className="grid grid-cols-12 gap-6">
+          {/* Sidebar */}
+          <div className="col-span-12 lg:col-span-4">
+            <div className="bg-white rounded-lg shadow-md p-4 mb-4">
+              <div className="flex gap-2 mb-4">
+                <button
+                  onClick={() => {
+                    setShowForm(true);
+                    setIsEditing(false);
+                    setSelectedDonkey(null);
+                  }}
+                  className="flex-1 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center justify-center gap-2"
+                >
+                  <Plus size={20} />
+                  Add Donkey
+                </button>
+              </div>
+
+              <div className="relative mb-4">
+                <Search className="absolute left-3 top-3 text-gray-400" size={20} />
+                <input
+                  type="text"
+                  placeholder="Search donkeys..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                />
+              </div>
+
+              <div className="space-y-2 max-h-[600px] overflow-y-auto">
+                {filteredDonkeys.length === 0 ? (
+                  <p className="text-gray-500 text-center py-4">No donkeys found</p>
+                ) : (
+                  filteredDonkeys.map((donkey) => (
+                    <div
+                      key={donkey.id}
+                      onClick={() => {
+                        setSelectedDonkey(donkey);
+                        setShowForm(false);
+                      }}
+                      className={`p-3 rounded-lg cursor-pointer transition-colors ${
+                        selectedDonkey?.id === donkey.id
+                          ? 'bg-blue-100 border-2 border-blue-500'
+                          : 'bg-gray-50 hover:bg-gray-100 border-2 border-transparent'
+                      }`}
+                    >
+                      <div className="font-semibold text-gray-900">{donkey.basicDetails?.name || 'Unnamed'}</div>
+                      <div className="text-sm text-gray-600">Reg: {donkey.basicDetails?.registerNumber || 'N/A'}</div>
+                      <div className="text-xs text-gray-500">{donkey.basicDetails?.breed || 'Unknown breed'}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Main Content */}
+          <div className="col-span-12 lg:col-span-8">
+            {showForm ? (
+              <DonkeyForm
+                donkey={selectedDonkey}
+                onSave={saveDonkey}
+                onCancel={() => {
+                  setShowForm(false);
+                  setIsEditing(false);
+                }}
+              />
+            ) : selectedDonkey ? (
+              <DonkeyDetail
+                donkey={selectedDonkey}
+                onEdit={() => setShowForm(true)}
+                onDelete={deleteDonkey}
+              />
+            ) : (
+              <div className="bg-white rounded-lg shadow-md p-12 text-center">
+                <FileText size={64} className="mx-auto text-gray-300 mb-4" />
+                <h2 className="text-2xl font-semibold text-gray-700 mb-2">No Donkey Selected</h2>
+                <p className="text-gray-500">Select a donkey from the list or add a new one to get started</p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const DonkeyForm = ({ donkey, onSave, onCancel }) => {
+  const [formData, setFormData] = useState(donkey || {
+    basicDetails: {},
+    identification: {},
+    preTrustHistory: {},
+    trustRecords: { worming: [], dental: [], tetanus: [], farrier: [] },
+    custodian: {}
+  });
+
+  const updateField = (section, field, value) => {
+    setFormData(prev => ({
+      ...prev,
+      [section]: {
+        ...prev[section],
+        [field]: value
+      }
+    }));
+  };
+
+  const addArrayItem = (section, field) => {
+    setFormData(prev => ({
+      ...prev,
+      [section]: {
+        ...prev[section],
+        [field]: [...(prev[section][field] || []), { date: '', details: '', nextDue: '' }]
+      }
+    }));
+  };
+
+  const updateArrayItem = (section, field, index, key, value) => {
+    setFormData(prev => ({
+      ...prev,
+      [section]: {
+        ...prev[section],
+        [field]: prev[section][field].map((item, i) =>
+          i === index ? { ...item, [key]: value } : item
+        )
+      }
+    }));
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    onSave(formData);
+  };
+
+  return (
+    <form onSubmit={handleSubmit} className="bg-white rounded-lg shadow-md p-6">
+      <div className="flex justify-between items-center mb-6">
+        <h2 className="text-2xl font-bold text-gray-800">
+          {donkey ? 'Edit Donkey Record' : 'New Donkey Record'}
+        </h2>
+        <div className="flex gap-2">
+          <button type="button" onClick={onCancel} className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+            Cancel
+          </button>
+          <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+            Save
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-8">
+        {/* Basic Details */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-4 pb-2 border-b-2 border-blue-500">Basic Details</h3>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Name *</label>
+              <input
+                type="text"
+                required
+                value={formData.basicDetails.name || ''}
+                onChange={(e) => updateField('basicDetails', 'name', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Register Number</label>
+              <input
+                type="text"
+                value={formData.basicDetails.registerNumber || ''}
+                onChange={(e) => updateField('basicDetails', 'registerNumber', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Microchip Number</label>
+              <input
+                type="text"
+                value={formData.basicDetails.microchipNumber || ''}
+                onChange={(e) => updateField('basicDetails', 'microchipNumber', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Breed</label>
+              <select
+                value={formData.basicDetails.breed || ''}
+                onChange={(e) => updateField('basicDetails', 'breed', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Select breed</option>
+                <option value="Donkey">Donkey</option>
+                <option value="Mule">Mule</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Date of Birth / Estimated Age</label>
+              <input
+                type="text"
+                value={formData.basicDetails.dateOfBirth || ''}
+                onChange={(e) => updateField('basicDetails', 'dateOfBirth', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Sex</label>
+              <select
+                value={formData.basicDetails.sex || ''}
+                onChange={(e) => updateField('basicDetails', 'sex', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Select sex</option>
+                <option value="Jenny">Jenny</option>
+                <option value="Gelding">Gelding</option>
+                <option value="Jack">Jack</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Date of Death</label>
+              <input
+                type="date"
+                value={formData.basicDetails.dateOfDeath || ''}
+                onChange={(e) => updateField('basicDetails', 'dateOfDeath', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Identification */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-4 pb-2 border-b-2 border-blue-500">Identification</h3>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Colour</label>
+              <input
+                type="text"
+                value={formData.identification.colour || ''}
+                onChange={(e) => updateField('identification', 'colour', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Photo URL (or attach file)</label>
+              <input
+                type="text"
+                value={formData.identification.photoUrl || ''}
+                onChange={(e) => updateField('identification', 'photoUrl', e.target.value)}
+                placeholder="Enter image URL"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div className="col-span-2">
+              <label className="block text-sm font-medium text-gray-700 mb-1">Distinguishing Features</label>
+              <textarea
+                value={formData.identification.features || ''}
+                onChange={(e) => updateField('identification', 'features', e.target.value)}
+                rows="3"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Pre-Trust History */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-4 pb-2 border-b-2 border-blue-500">Pre-Trust History</h3>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Donkey and Mule Society Register Number</label>
+              <input
+                type="text"
+                value={formData.preTrustHistory.societyRegNumber || ''}
+                onChange={(e) => updateField('preTrustHistory', 'societyRegNumber', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Previous Owner Details</label>
+              <textarea
+                value={formData.preTrustHistory.previousOwner || ''}
+                onChange={(e) => updateField('preTrustHistory', 'previousOwner', e.target.value)}
+                rows="2"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Previous Vet Details</label>
+              <textarea
+                value={formData.preTrustHistory.previousVet || ''}
+                onChange={(e) => updateField('preTrustHistory', 'previousVet', e.target.value)}
+                rows="2"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Date of Ownership Transfer</label>
+                <input
+                  type="date"
+                  value={formData.preTrustHistory.transferDate || ''}
+                  onChange={(e) => updateField('preTrustHistory', 'transferDate', e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Transfer Form URL</label>
+                <input
+                  type="text"
+                  value={formData.preTrustHistory.transferFormUrl || ''}
+                  onChange={(e) => updateField('preTrustHistory', 'transferFormUrl', e.target.value)}
+                  placeholder="Document URL"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">General Information</label>
+              <textarea
+                value={formData.preTrustHistory.generalInfo || ''}
+                onChange={(e) => updateField('preTrustHistory', 'generalInfo', e.target.value)}
+                rows="3"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Date of Last Worming</label>
+                <input
+                  type="date"
+                  value={formData.preTrustHistory.lastWorming || ''}
+                  onChange={(e) => updateField('preTrustHistory', 'lastWorming', e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Product Used</label>
+                <input
+                  type="text"
+                  value={formData.preTrustHistory.lastWormingProduct || ''}
+                  onChange={(e) => updateField('preTrustHistory', 'lastWormingProduct', e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Date of Last Dental</label>
+                <input
+                  type="date"
+                  value={formData.preTrustHistory.lastDental || ''}
+                  onChange={(e) => updateField('preTrustHistory', 'lastDental', e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Date of Last Tetanus</label>
+                <input
+                  type="date"
+                  value={formData.preTrustHistory.lastTetanus || ''}
+                  onChange={(e) => updateField('preTrustHistory', 'lastTetanus', e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Date of Last Farrier Visit</label>
+                <input
+                  type="date"
+                  value={formData.preTrustHistory.lastFarrier || ''}
+                  onChange={(e) => updateField('preTrustHistory', 'lastFarrier', e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Trust Records */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-4 pb-2 border-b-2 border-blue-500">Trust Records</h3>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Guardian Details</label>
+              <textarea
+                value={formData.trustRecords.guardianDetails || ''}
+                onChange={(e) => updateField('trustRecords', 'guardianDetails', e.target.value)}
+                rows="2"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Guardian Agreement URL</label>
+              <input
+                type="text"
+                value={formData.trustRecords.guardianAgreementUrl || ''}
+                onChange={(e) => updateField('trustRecords', 'guardianAgreementUrl', e.target.value)}
+                placeholder="Document URL"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Medical Record</label>
+              <textarea
+                value={formData.trustRecords.medicalRecord || ''}
+                onChange={(e) => updateField('trustRecords', 'medicalRecord', e.target.value)}
+                rows="3"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            {/* Worming Records */}
+            <div className="border border-gray-200 rounded-lg p-4">
+              <div className="flex justify-between items-center mb-3">
+                <label className="text-sm font-medium text-gray-700">Worming Records</label>
+                <button
+                  type="button"
+                  onClick={() => addArrayItem('trustRecords', 'worming')}
+                  className="text-sm bg-blue-100 text-blue-700 px-3 py-1 rounded hover:bg-blue-200"
+                >
+                  + Add Record
+                </button>
+              </div>
+              {(formData.trustRecords.worming || []).map((item, index) => (
+                <div key={index} className="grid grid-cols-3 gap-2 mb-2">
+                  <input
+                    type="date"
+                    value={item.date || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'worming', index, 'date', e.target.value)}
+                    placeholder="Date"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={item.details || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'worming', index, 'details', e.target.value)}
+                    placeholder="Product"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                  <input
+                    type="date"
+                    value={item.nextDue || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'worming', index, 'nextDue', e.target.value)}
+                    placeholder="Next Due"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Dental Records */}
+            <div className="border border-gray-200 rounded-lg p-4">
+              <div className="flex justify-between items-center mb-3">
+                <label className="text-sm font-medium text-gray-700">Dental Records</label>
+                <button
+                  type="button"
+                  onClick={() => addArrayItem('trustRecords', 'dental')}
+                  className="text-sm bg-blue-100 text-blue-700 px-3 py-1 rounded hover:bg-blue-200"
+                >
+                  + Add Record
+                </button>
+              </div>
+              {(formData.trustRecords.dental || []).map((item, index) => (
+                <div key={index} className="grid grid-cols-3 gap-2 mb-2">
+                  <input
+                    type="date"
+                    value={item.date || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'dental', index, 'date', e.target.value)}
+                    placeholder="Date"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={item.details || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'dental', index, 'details', e.target.value)}
+                    placeholder="Details"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                  <input
+                    type="date"
+                    value={item.nextDue || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'dental', index, 'nextDue', e.target.value)}
+                    placeholder="Next Due"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                </div>
+              ))}
+              <div className="mt-2">
+                <label className="block text-xs text-gray-600 mb-1">Dental Records Document URL</label>
+                <input
+                  type="text"
+                  value={formData.trustRecords.dentalRecordsUrl || ''}
+                  onChange={(e) => updateField('trustRecords', 'dentalRecordsUrl', e.target.value)}
+                  placeholder="Document URL"
+                  className="w-full px-2 py-1 border border-gray-300 rounded text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Tetanus Records */}
+            <div className="border border-gray-200 rounded-lg p-4">
+              <div className="flex justify-between items-center mb-3">
+                <label className="text-sm font-medium text-gray-700">Tetanus Records</label>
+                <button
+                  type="button"
+                  onClick={() => addArrayItem('trustRecords', 'tetanus')}
+                  className="text-sm bg-blue-100 text-blue-700 px-3 py-1 rounded hover:bg-blue-200"
+                >
+                  + Add Record
+                </button>
+              </div>
+              {(formData.trustRecords.tetanus || []).map((item, index) => (
+                <div key={index} className="grid grid-cols-3 gap-2 mb-2">
+                  <input
+                    type="date"
+                    value={item.date || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'tetanus', index, 'date', e.target.value)}
+                    placeholder="Date"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={item.details || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'tetanus', index, 'details', e.target.value)}
+                    placeholder="Details"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                  <input
+                    type="date"
+                    value={item.nextDue || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'tetanus', index, 'nextDue', e.target.value)}
+                    placeholder="Next Due"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Farrier Records */}
+            <div className="border border-gray-200 rounded-lg p-4">
+              <div className="flex justify-between items-center mb-3">
+                <label className="text-sm font-medium text-gray-700">Farrier Records</label>
+                <button
+                  type="button"
+                  onClick={() => addArrayItem('trustRecords', 'farrier')}
+                  className="text-sm bg-blue-100 text-blue-700 px-3 py-1 rounded hover:bg-blue-200"
+                >
+                  + Add Record
+                </button>
+              </div>
+              {(formData.trustRecords.farrier || []).map((item, index) => (
+                <div key={index} className="grid grid-cols-3 gap-2 mb-2">
+                  <input
+                    type="date"
+                    value={item.date || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'farrier', index, 'date', e.target.value)}
+                    placeholder="Date"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={item.details || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'farrier', index, 'details', e.target.value)}
+                    placeholder="Details"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                  <input
+                    type="date"
+                    value={item.nextDue || ''}
+                    onChange={(e) => updateArrayItem('trustRecords', 'farrier', index, 'nextDue', e.target.value)}
+                    placeholder="Next Due"
+                    className="px-2 py-1 border border-gray-300 rounded text-sm"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Custodian */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-4 pb-2 border-b-2 border-blue-500">Custodian</h3>
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Custodian Details</label>
+              <textarea
+                value={formData.custodian.details || ''}
+                onChange={(e) => updateField('custodian', 'details', e.target.value)}
+                rows="2"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Date of Rehoming to Custodian</label>
+              <input
+                type="date"
+                value={formData.custodian.rehomingDate || ''}
+                onChange={(e) => updateField('custodian', 'rehomingDate', e.target.value)}
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Custodian Agreement URL</label>
+              <input
+                type="text"
+                value={formData.custodian.agreementUrl || ''}
+                onChange={(e) => updateField('custodian', 'agreementUrl', e.target.value)}
+                placeholder="Document URL"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+        </section>
+      </div>
+    </form>
+  );
+};
+
+const DonkeyDetail = ({ donkey, onEdit, onDelete }) => {
+  const upcomingTasks = [];
+  
+  // Collect upcoming tasks
+  if (donkey.trustRecords?.worming) {
+    donkey.trustRecords.worming.forEach(item => {
+      if (item.nextDue) upcomingTasks.push({ type: 'Worming', date: item.nextDue });
+    });
+  }
+  if (donkey.trustRecords?.dental) {
+    donkey.trustRecords.dental.forEach(item => {
+      if (item.nextDue) upcomingTasks.push({ type: 'Dental', date: item.nextDue });
+    });
+  }
+  if (donkey.trustRecords?.tetanus) {
+    donkey.trustRecords.tetanus.forEach(item => {
+      if (item.nextDue) upcomingTasks.push({ type: 'Tetanus', date: item.nextDue });
+    });
+  }
+  if (donkey.trustRecords?.farrier) {
+    donkey.trustRecords.farrier.forEach(item => {
+      if (item.nextDue) upcomingTasks.push({ type: 'Farrier', date: item.nextDue });
+    });
+  }
+
+  upcomingTasks.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+  return (
+    <div className="bg-white rounded-lg shadow-md p-6">
+      <div className="flex justify-between items-start mb-6">
+        <div>
+          <h2 className="text-3xl font-bold text-gray-800">{donkey.basicDetails?.name || 'Unnamed Donkey'}</h2>
+          <p className="text-gray-600">Register #: {donkey.basicDetails?.registerNumber || 'N/A'}</p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={onEdit}
+            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 flex items-center gap-2"
+          >
+            <Edit2 size={18} />
+            Edit
+          </button>
+          <button
+            onClick={() => onDelete(donkey.id)}
+            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 flex items-center gap-2"
+          >
+            <Trash2 size={18} />
+            Delete
+          </button>
+        </div>
+      </div>
+
+      {/* Upcoming Tasks Alert */}
+      {upcomingTasks.length > 0 && (
+        <div className="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-6">
+          <div className="flex items-start">
+            <AlertCircle className="text-yellow-400 mr-3 flex-shrink-0 mt-0.5" size={20} />
+            <div>
+              <h3 className="text-sm font-semibold text-yellow-800 mb-2">Upcoming Care Tasks</h3>
+              <div className="space-y-1">
+                {upcomingTasks.slice(0, 3).map((task, index) => (
+                  <div key={index} className="text-sm text-yellow-700">
+                    <Calendar size={14} className="inline mr-1" />
+                    {task.type}: {new Date(task.date).toLocaleDateString()}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-6">
+        {/* Basic Details */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-3 pb-2 border-b-2 border-blue-500">Basic Details</h3>
+          <div className="grid grid-cols-2 gap-4">
+            <DetailItem label="Microchip Number" value={donkey.basicDetails?.microchipNumber} />
+            <DetailItem label="Breed" value={donkey.basicDetails?.breed} />
+            <DetailItem label="Date of Birth / Age" value={donkey.basicDetails?.dateOfBirth} />
+            <DetailItem label="Sex" value={donkey.basicDetails?.sex} />
+            <DetailItem label="Date of Death" value={donkey.basicDetails?.dateOfDeath} />
+          </div>
+        </section>
+
+        {/* Identification */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-3 pb-2 border-b-2 border-blue-500">Identification</h3>
+          <div className="grid grid-cols-2 gap-4">
+            <DetailItem label="Colour" value={donkey.identification?.colour} />
+            {donkey.identification?.photoUrl && (
+              <div className="col-span-2">
+                <img src={donkey.identification.photoUrl} alt="Donkey" className="max-w-md rounded-lg shadow-md" />
+              </div>
+            )}
+            <div className="col-span-2">
+              <DetailItem label="Distinguishing Features" value={donkey.identification?.features} />
+            </div>
+          </div>
+        </section>
+
+        {/* Pre-Trust History */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-3 pb-2 border-b-2 border-blue-500">Pre-Trust History</h3>
+          <div className="space-y-3">
+            <DetailItem label="Society Register Number" value={donkey.preTrustHistory?.societyRegNumber} />
+            <DetailItem label="Previous Owner" value={donkey.preTrustHistory?.previousOwner} />
+            <DetailItem label="Previous Vet" value={donkey.preTrustHistory?.previousVet} />
+            <DetailItem label="Transfer Date" value={donkey.preTrustHistory?.transferDate} />
+            {donkey.preTrustHistory?.transferFormUrl && (
+              <DetailItem label="Transfer Form" value={<a href={donkey.preTrustHistory.transferFormUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">View Document</a>} />
+            )}
+            <DetailItem label="General Information" value={donkey.preTrustHistory?.generalInfo} />
+            <div className="grid grid-cols-2 gap-4">
+              <DetailItem label="Last Worming" value={donkey.preTrustHistory?.lastWorming} />
+              <DetailItem label="Product" value={donkey.preTrustHistory?.lastWormingProduct} />
+              <DetailItem label="Last Dental" value={donkey.preTrustHistory?.lastDental} />
+              <DetailItem label="Last Tetanus" value={donkey.preTrustHistory?.lastTetanus} />
+              <DetailItem label="Last Farrier" value={donkey.preTrustHistory?.lastFarrier} />
+            </div>
+          </div>
+        </section>
+
+        {/* Trust Records */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-3 pb-2 border-b-2 border-blue-500">Trust Records</h3>
+          <div className="space-y-4">
+            <DetailItem label="Guardian Details" value={donkey.trustRecords?.guardianDetails} />
+            {donkey.trustRecords?.guardianAgreementUrl && (
+              <DetailItem label="Guardian Agreement" value={<a href={donkey.trustRecords.guardianAgreementUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">View Document</a>} />
+            )}
+            <DetailItem label="Medical Record" value={donkey.trustRecords?.medicalRecord} />
+
+            {/* Worming Records */}
+            {donkey.trustRecords?.worming && donkey.trustRecords.worming.length > 0 && (
+              <div className="border border-gray-200 rounded-lg p-4">
+                <h4 className="font-medium text-gray-700 mb-2">Worming Records</h4>
+                <div className="space-y-2">
+                  {donkey.trustRecords.worming.map((item, index) => (
+                    <div key={index} className="text-sm bg-gray-50 p-2 rounded">
+                      <span className="font-medium">Date:</span> {item.date || 'N/A'} | 
+                      <span className="font-medium"> Product:</span> {item.details || 'N/A'}
+                      {item.nextDue && <span> | <span className="font-medium">Next Due:</span> {item.nextDue}</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Dental Records */}
+            {donkey.trustRecords?.dental && donkey.trustRecords.dental.length > 0 && (
+              <div className="border border-gray-200 rounded-lg p-4">
+                <h4 className="font-medium text-gray-700 mb-2">Dental Records</h4>
+                <div className="space-y-2">
+                  {donkey.trustRecords.dental.map((item, index) => (
+                    <div key={index} className="text-sm bg-gray-50 p-2 rounded">
+                      <span className="font-medium">Date:</span> {item.date || 'N/A'} | 
+                      <span className="font-medium"> Details:</span> {item.details || 'N/A'}
+                      {item.nextDue && <span> | <span className="font-medium">Next Due:</span> {item.nextDue}</span>}
+                    </div>
+                  ))}
+                </div>
+                {donkey.trustRecords?.dentalRecordsUrl && (
+                  <a href={donkey.trustRecords.dentalRecordsUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline text-sm mt-2 inline-block">View Dental Records Document</a>
+                )}
+              </div>
+            )}
+
+            {/* Tetanus Records */}
+            {donkey.trustRecords?.tetanus && donkey.trustRecords.tetanus.length > 0 && (
+              <div className="border border-gray-200 rounded-lg p-4">
+                <h4 className="font-medium text-gray-700 mb-2">Tetanus Records</h4>
+                <div className="space-y-2">
+                  {donkey.trustRecords.tetanus.map((item, index) => (
+                    <div key={index} className="text-sm bg-gray-50 p-2 rounded">
+                      <span className="font-medium">Date:</span> {item.date || 'N/A'} | 
+                      <span className="font-medium"> Details:</span> {item.details || 'N/A'}
+                      {item.nextDue && <span> | <span className="font-medium">Next Due:</span> {item.nextDue}</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Farrier Records */}
+            {donkey.trustRecords?.farrier && donkey.trustRecords.farrier.length > 0 && (
+              <div className="border border-gray-200 rounded-lg p-4">
+                <h4 className="font-medium text-gray-700 mb-2">Farrier Records</h4>
+                <div className="space-y-2">
+                  {donkey.trustRecords.farrier.map((item, index) => (
+                    <div key={index} className="text-sm bg-gray-50 p-2 rounded">
+                      <span className="font-medium">Date:</span> {item.date || 'N/A'} | 
+                      <span className="font-medium"> Details:</span> {item.details || 'N/A'}
+                      {item.nextDue && <span> | <span className="font-medium">Next Due:</span> {item.nextDue}</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Custodian */}
+        <section>
+          <h3 className="text-xl font-semibold text-gray-800 mb-3 pb-2 border-b-2 border-blue-500">Custodian</h3>
+          <div className="space-y-3">
+            <DetailItem label="Custodian Details" value={donkey.custodian?.details} />
+            <DetailItem label="Rehoming Date" value={donkey.custodian?.rehomingDate} />
+            {donkey.custodian?.agreementUrl && (
+              <DetailItem label="Custodian Agreement" value={<a href={donkey.custodian.agreementUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">View Document</a>} />
+            )}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+};
+
+const DetailItem = ({ label, value }) => {
+  if (!value) return null;
+  return (
+    <div>
+      <span className="text-sm font-medium text-gray-600">{label}:</span>
+      <p className="text-gray-900">{value}</p>
+    </div>
+  );
+};
+
+export default DonkeyRegister;
+                  
